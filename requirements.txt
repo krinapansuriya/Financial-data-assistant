@@ -1,0 +1,7 @@
+# requirements.txt
+faker
+faiss-cpu
+flask
+numpy
+python-dateutil
+sentence-transformers

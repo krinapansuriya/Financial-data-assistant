@@ -1,0 +1,200 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Financial Data Assistant</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #0056b3;
+            --secondary-color: #495057;
+            --background-color: #f4f7f9;
+            --card-background: #ffffff;
+            --border-color: #dee2e6;
+            --shadow-color: rgba(0, 0, 0, 0.05);
+            --debit-color: #c81e1e;
+            --credit-color: #1f9e62;
+        }
+        body { font-family: 'Inter', sans-serif; margin: 0; padding: 40px 20px; background-color: var(--background-color); color: var(--secondary-color); }
+        .container { max-width: 800px; margin: 0 auto; }
+        .header { text-align: center; margin-bottom: 30px; }
+        .logo { max-width: 150px; margin-bottom: 20px; }
+        h1 { text-align: center; color: var(--primary-color); font-weight: 600; margin-bottom: 30px; }
+        .card { background-color: var(--card-background); padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px var(--shadow-color); }
+        .form-container { display: flex; flex-wrap: wrap; margin-bottom: 20px; gap: 10px; }
+        #query-input { flex-grow: 1; padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 16px; }
+        #user-select, #sort-select { padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 16px; background-color: white; }
+        #submit-btn { padding: 12px 20px; border: none; background-color: var(--primary-color); color: white; font-size: 16px; font-weight: 500; border-radius: 8px; cursor: pointer; transition: background-color 0.2s; }
+        #submit-btn:hover { background-color: #004494; }
+        #results { margin-top: 20px; }
+        #summary { background-color: #e7f5ff; padding: 15px; border-radius: 8px; margin-bottom: 20px; border-left: 5px solid var(--primary-color); }
+        .chart-container { position: relative; margin: 30px auto; height: 40vh; width: 80vw; max-width: 400px; }
+        .transactions-header { display: flex; justify-content: space-between; align-items: center; font-size: 1.2em; font-weight: 600; color: #333; margin-top: 30px; margin-bottom: 15px; border-bottom: 1px solid var(--border-color); padding-bottom: 10px; }
+        .transaction-card { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--border-color); padding: 15px; margin-bottom: 10px; border-radius: 8px; background-color: var(--card-background); }
+        .transaction-details p { margin: 2px 0; font-size: 0.9em; }
+        .transaction-details .description { font-weight: 600; color: #333; }
+        .transaction-details .category { font-size: 0.8em; color: #888; }
+        .transaction-amount { font-weight: 600; font-size: 1.1em; }
+        .debit { color: var(--debit-color); }
+        .credit { color: var(--credit-color); }
+        .loader { display: none; width: 48px; height: 48px; border: 5px solid var(--primary-color); border-bottom-color: transparent; border-radius: 50%; animation: rotation 1s linear infinite; margin: 30px auto; }
+        @keyframes rotation { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <img src="https://ihubgujarat.in/public/upload/logo/logo_294_Suvit%20Logo.jpeg" alt="Suvit Logo" class="logo">
+        </div>
+        <div class="card">
+            <h1>Financial Data Assistant</h1>
+            <form id="query-form">
+                <div class="form-container">
+                    <select id="user-select"><option value="user_1">User 1</option><option value="user_2">User 2</option></select>
+                    <input type="text" id="query-input" placeholder="e.g., What were my top expenses last month?" required>
+                    <button type="submit" id="submit-btn">Ask</button>
+                </div>
+            </form>
+            <div class="loader" id="spinner"></div>
+            <div id="results"></div>
+        </div>
+    </div>
+
+    <script>
+        let categoryChart = null;
+        let currentTransactions = [];
+
+        const resultsDiv = document.getElementById('results');
+        const spinner = document.getElementById('spinner');
+
+        document.getElementById('query-form').addEventListener('submit', async function(event) {
+            event.preventDefault();
+            const userId = document.getElementById('user-select').value;
+            const query = document.getElementById('query-input').value;
+            
+            resultsDiv.innerHTML = '';
+            spinner.style.display = 'block';
+
+            try {
+                const response = await fetch('/api/query', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId: userId, query: query, k: 50 })
+                });
+
+                spinner.style.display = 'none';
+                if (!response.ok) throw new Error((await response.json()).error);
+
+                const data = await response.json();
+                currentTransactions = data.transactions || [];
+                
+                let html = `<div id="summary"><p>${data.summary}</p></div>`;
+                html += '<div class="chart-container"><canvas id="categoryChart"></canvas></div>';
+                html += `
+                    <div class="transactions-header">
+                        <span>Transactions</span>
+                        <div class="sort-container">
+                            <label for="sort-select" style="font-size: 0.8em; font-weight: 500;">Sort by: </label>
+                            <select id="sort-select">
+                                <option value="relevance">Relevance</option>
+                                <option value="price-desc">Price (High to Low)</option>
+                                <option value="price-asc">Price (Low to High)</option>
+                                <option value="date-desc">Date (Newest First)</option>
+                                <option value="date-asc">Date (Oldest First)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="transaction-list"></div>
+                `;
+                resultsDiv.innerHTML = html;
+                
+                document.getElementById('sort-select').addEventListener('change', sortAndRenderTransactions);
+
+                renderCategoryChart(currentTransactions);
+                sortAndRenderTransactions(); // Initial render
+
+            } catch (error) {
+                spinner.style.display = 'none';
+                resultsDiv.innerHTML = `<p style="color: red;">Error: ${error.message || "An unexpected error occurred."}</p>`;
+                console.error('Fetch Error:', error);
+            }
+        });
+
+        function sortAndRenderTransactions() {
+            const sortBy = document.getElementById('sort-select').value;
+            let sortedTransactions = [...currentTransactions];
+
+            switch (sortBy) {
+                case 'price-desc':
+                    sortedTransactions.sort((a, b) => b.amount - a.amount);
+                    break;
+                case 'price-asc':
+                    sortedTransactions.sort((a, b) => a.amount - b.amount);
+                    break;
+                case 'date-desc':
+                    sortedTransactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+                    break;
+                case 'date-asc':
+                    sortedTransactions.sort((a, b) => new Date(a.date) - new Date(b.date));
+                    break;
+                // Default case is 'relevance', which is the original order from the API
+            }
+            renderTransactionList(sortedTransactions);
+        }
+
+        function renderTransactionList(transactions) {
+            const listDiv = document.getElementById('transaction-list');
+            if (!listDiv) return;
+
+            if (!transactions || transactions.length === 0) {
+                listDiv.innerHTML = "<p>No transactions to display.</p>";
+                return;
+            }
+
+            listDiv.innerHTML = transactions.map(txn => {
+                const amountClass = txn.type === 'Debit' ? 'debit' : 'credit';
+                return `
+                    <div class="transaction-card">
+                        <div class="transaction-details">
+                            <p class="description">${txn.description}</p>
+                            <p class="category">${txn.category} - ${txn.date}</p>
+                        </div>
+                        <div class="transaction-amount ${amountClass}">
+                            ${txn.type === 'Debit' ? '-' : '+'}₹${txn.amount.toLocaleString()}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderCategoryChart(transactions) {
+            const ctx = document.getElementById('categoryChart');
+            if (!ctx) return;
+
+            const spendingByCategory = {};
+            transactions.forEach(txn => {
+                if (txn.type === 'Debit') {
+                    spendingByCategory[txn.category] = (spendingByCategory[txn.category] || 0) + txn.amount;
+                }
+            });
+
+            const labels = Object.keys(spendingByCategory);
+            const data = Object.values(spendingByCategory);
+
+            if (categoryChart) categoryChart.destroy();
+            if (labels.length === 0) return;
+
+            categoryChart = new Chart(ctx, {
+                type: 'pie',
+                data: { labels: labels, datasets: [{ data: data, backgroundColor: ['#ff6384', '#36a2eb', '#ffce56', '#4bc0c0', '#9966ff', '#ff9f40', '#c9cbcf'], hoverOffset: 4 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top' } } }
+            });
+        }
+    </script>
+</body>
+</html>

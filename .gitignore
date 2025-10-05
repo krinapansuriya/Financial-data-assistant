@@ -1,0 +1,25 @@
+
+# Virtual Environment
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Generated data and embeddings
+/data/
+/embeddings/
+
+# IDE / Editor specific
+.vscode/
+.idea/
+.project
+.classpath
+*.swp
+
+# OS-specific
+.DS_Store
+Thumbs.db
